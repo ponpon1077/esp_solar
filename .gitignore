@@ -1,0 +1,17 @@
+# ESP-IDF : fichiers générés
+build/
+build_*_*/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# Fichiers temporaires
+*.log
+*.pyc
+__pycache__/
+
+# Éditeurs
+.vscode/
+.idea/
+.DS_Store

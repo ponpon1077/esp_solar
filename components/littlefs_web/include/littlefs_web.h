@@ -1,0 +1,4 @@
+#pragma once
+#include "esp_err.h"
+
+esp_err_t littlefs_web_mount(void);
