@@ -3,6 +3,9 @@ const bars = document.querySelectorAll("#wifi .wifi-bar");
 const ssidElement = document.getElementById("wifi-ssid");
 const ipElement = document.getElementById("wifi-ip");
 
+const wifiList = document.getElementById("wifi-list");
+const networksElement = document.getElementById("wifi-networks");
+
 async function updateWifi() {
   try {
     const response = await fetch("/api/wifi", { cache: "no-store" });
@@ -44,6 +47,42 @@ async function updateWifi() {
     icon.setAttribute("aria-label", "Wi-Fi indisponible");
   }
 }
+
+icon.addEventListener("click", async () => {
+  wifiList.hidden = !wifiList.hidden;
+
+  if (!wifiList.hidden) {
+    networksElement.textContent = "Recherche des réseaux…";
+
+    try {
+      const response = await fetch("/api/wifi/scan", {
+        cache: "no-store"
+      });
+
+      if (!response.ok) {
+        throw new Error("Échec de la recherche");
+      }
+
+      const networks = await response.json();
+      networksElement.replaceChildren();
+
+      if (!networks.length) {
+        networksElement.textContent = "Aucun réseau détecté.";
+        return;
+      }
+
+      for (const network of networks) {
+        const item = document.createElement("div");
+        item.className = "wifi-network";
+        item.textContent =
+          `${network.ssid || "(réseau masqué)"} — ${network.rssi} dBm`;
+        networksElement.appendChild(item);
+      }
+    } catch {
+      networksElement.textContent = "Impossible de rechercher les réseaux.";
+    }
+  }
+});
 
 updateWifi();
 setInterval(updateWifi, 10000);

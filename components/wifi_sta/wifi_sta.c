@@ -1,6 +1,7 @@
 #include "wifi_sta.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "esp_event.h"
 #include "esp_log.h"
@@ -19,7 +20,7 @@
 
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT      BIT1
-#define WIFI_MAX_RETRY     10
+#define WIFI_MAX_RETRY 10
 
 static const char *TAG = "wifi_sta";
 static EventGroupHandle_t s_wifi_events;
@@ -61,6 +62,76 @@ esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
     return ESP_OK;
 }
 
+esp_err_t wifi_sta_scan_networks(
+    wifi_sta_network_t *networks,
+    size_t max_networks,
+    size_t *network_count)
+{
+    if (networks == NULL || max_networks == 0 || network_count == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    *network_count = 0;
+
+    uint16_t record_count = max_networks > UINT16_MAX
+        ? UINT16_MAX
+        : (uint16_t)max_networks;
+
+    wifi_scan_config_t scan_config = {0};
+
+    /* Attend la fin du scan avant de récupérer les résultats. */
+    esp_err_t err = esp_wifi_scan_start(&scan_config, true);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    wifi_ap_record_t *records = calloc(record_count, sizeof(*records));
+    if (records == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    err = esp_wifi_scan_get_ap_records(&record_count, records);
+    if (err == ESP_OK) {
+        for (uint16_t i = 0; i < record_count; i++) {
+	  char ssid[33];
+
+          snprintf(ssid, sizeof(ssid), "%s", (const char *)records[i].ssid);
+
+	  /*
+	   * Ne fusionne pas les réseaux masqués : leur SSID est vide,
+	   * et ils peuvent correspondre à des réseaux différents.
+	   */
+	  if (ssid[0] == '\0') {
+	    continue;
+	  }
+
+	  size_t existing = 0;
+	  while (existing < *network_count &&
+		 strcmp(networks[existing].ssid, ssid) != 0) {
+	    existing++;
+	  }
+
+	  if (existing < *network_count) {
+	    /* Même SSID : conserve le signal le plus fort. */
+	    if (records[i].rssi > networks[existing].rssi) {
+	      networks[existing].rssi = records[i].rssi;
+	    }
+	  } else if (*network_count < max_networks) {
+	    snprintf(networks[*network_count].ssid,
+		     sizeof(networks[*network_count].ssid),
+		     "%s", ssid);
+	    networks[*network_count].rssi = records[i].rssi;
+	    (*network_count)++;
+	  }
+        }
+
+        *network_count = record_count;
+    }
+
+    free(records);
+    return err;
+}  
+
 
 static void wifi_event_handler(
     void *arg,
@@ -84,6 +155,8 @@ static void wifi_event_handler(
         xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
     }
 }
+
+
 
 esp_err_t wifi_sta_start(void)
 {

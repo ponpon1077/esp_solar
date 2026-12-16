@@ -57,3 +57,32 @@
 #wifi:focus-within .wifi-tooltip {
   display: block;
 }
+
+#wifi .wifi-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 11;
+  width: 240px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 8px;
+  border-radius: 6px;
+  background: #fff;
+  color: #222;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+}
+
+#wifi .wifi-list[hidden] {
+  display: none;
+}
+
+.wifi-list-title {
+  padding: 4px 6px 8px;
+  font-weight: bold;
+}
+
+.wifi-network {
+  padding: 7px 6px;
+  border-top: 1px solid #ddd;
+}
