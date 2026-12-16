@@ -1,5 +1,8 @@
 #include "webserver.h"
+#include "wifi_sta.h"
+#include "wifi_web_handler.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -107,6 +110,12 @@ esp_err_t webserver_start(void)
 	     esp_err_to_name(err));
     return err;
   }
+
+ err = wifi_web_handler_register(server);
+if (err != ESP_OK) {
+    httpd_stop(server);
+    return err;
+}
 
   httpd_uri_t files_uri = {
     .uri = "/*",

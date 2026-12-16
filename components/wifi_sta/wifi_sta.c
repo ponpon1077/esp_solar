@@ -1,5 +1,7 @@
 #include "wifi_sta.h"
 
+#include <stdio.h>
+
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -22,6 +24,43 @@
 static const char *TAG = "wifi_sta";
 static EventGroupHandle_t s_wifi_events;
 static int s_retry_count;
+
+esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
+                            int8_t *rssi, char *ip, size_t ip_len)
+{
+    if (ssid == NULL || ssid_len == 0 || rssi == NULL ||
+        ip == NULL || ip_len == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    wifi_ap_record_t ap_info = {0};
+    esp_err_t err = esp_wifi_sta_get_ap_info(&ap_info);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (netif == NULL) {
+        return ESP_FAIL;
+    }
+
+    esp_netif_ip_info_t ip_info = {0};
+    err = esp_netif_get_ip_info(netif, &ip_info);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    snprintf(ssid, ssid_len, "%s", (const char *)ap_info.ssid);
+    *rssi = ap_info.rssi;
+
+    int written = snprintf(ip, ip_len, IPSTR, IP2STR(&ip_info.ip));
+    if (written < 0 || (size_t)written >= ip_len) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    return ESP_OK;
+}
+
 
 static void wifi_event_handler(
     void *arg,
