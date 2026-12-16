@@ -3,10 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESP32</title>
+  <link rel="stylesheet" href="/style.css">
+  <title>État Wi-Fi</title>
 </head>
 <body>
-  <h1>Page servie depuis LittleFS</h1>
-  <p>Le serveur HTTP de l’ESP32 fonctionne.</p>
+  <header class="topbar">
+    <div id="wifi"
+	 class="wifi-indicator"
+	 role="img"
+	 aria-label="Wi-Fi indisponible">
+      <span class="wifi-bar"></span>
+      <span class="wifi-bar"></span>
+      <span class="wifi-bar"></span>
+      <span class="wifi-bar"></span>
+
+      <div id="wifi-tooltip" class="wifi-tooltip" role="tooltip">
+        <div>Réseau : <span id="wifi-ssid">—</span></div>
+        <div>Adresse IP : <span id="wifi-ip">—</span></div>
+      </div>
+
+    </div>
+  </header>
+
+  <main>
+    <h1>Ma page ESP32</h1>
+  </main>
+
+  <script src="/app.js" defer></script>
 </body>
 </html>

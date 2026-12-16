@@ -1,0 +1,59 @@
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 12px;
+}
+
+#wifi {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+  cursor: pointer;
+}
+
+/* Barres de signal uniquement */
+#wifi .wifi-bar {
+  display: block;
+  width: 4px;
+  flex: 0 0 4px;
+  border-radius: 2px;
+  background-color: #bbb;
+}
+
+#wifi .wifi-bar:nth-child(1) { height: 6px; }
+#wifi .wifi-bar:nth-child(2) { height: 10px; }
+#wifi .wifi-bar:nth-child(3) { height: 14px; }
+#wifi .wifi-bar:nth-child(4) { height: 18px; }
+
+/* Bulle d'information */
+#wifi .wifi-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  display: none;
+  min-width: 190px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #222;
+  color: #fff;
+  font: 14px/1.5 sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+}
+
+/* Les spans de la bulle ne sont pas des barres */
+#wifi .wifi-tooltip span {
+  display: inline;
+  width: auto;
+  background: transparent;
+  border-radius: 0;
+}
+
+#wifi:hover .wifi-tooltip,
+#wifi:focus-within .wifi-tooltip {
+  display: block;
+}
