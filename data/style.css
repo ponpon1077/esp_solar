@@ -86,3 +86,18 @@
   padding: 7px 6px;
   border-top: 1px solid #ddd;
 }
+
+.wifi-network.connected-network {
+  font-weight: bold;
+  color: #16803a;
+}
+
+.wifi-network.connected-network:hover {
+  background-color: #16803a;
+  color: #fff;
+}
+
+.wifi-network:hover {
+  background-color: #222;
+  color: #fff;
+}

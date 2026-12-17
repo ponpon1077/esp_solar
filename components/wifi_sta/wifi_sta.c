@@ -133,7 +133,7 @@ esp_err_t wifi_sta_scan_networks(
 }  
 
 
-static void wifi_event_handler(
+/*static void wifi_event_handler(
     void *arg,
     esp_event_base_t event_base,
     int32_t event_id,
@@ -153,8 +153,53 @@ static void wifi_event_handler(
         ESP_LOGI(TAG, "Adresse IP : " IPSTR, IP2STR(&event->ip_info.ip));
         s_retry_count = 0;
         xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
+    } else if (event_base == WIFI_EVENT &&
+           event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *event =(wifi_event_sta_disconnected_t *)event_data;
+        ESP_LOGW(TAG, "Déconnexion Wi-Fi, raison=%d", event->reason);
+        if (s_retry_count++ < WIFI_MAX_RETRY) {
+         esp_wifi_connect();
+        } else {
+        xEventGroupSetBits(s_wifi_events, WIFI_FAIL_BIT);
+        }
+    }
+    }*/
+
+static void wifi_event_handler(
+    void *arg,
+    esp_event_base_t event_base,
+    int32_t event_id,
+    void *event_data)
+{
+    ESP_LOGI(TAG, "Événement reçu : base=%s, id=%" PRId32,
+             event_base, event_id);
+
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        ESP_LOGI(TAG, "STA_START : tentative de connexion");
+        esp_wifi_connect();
+    } else if (event_base == WIFI_EVENT &&
+               event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_event_sta_disconnected_t *event =
+            (wifi_event_sta_disconnected_t *)event_data;
+
+        ESP_LOGW(TAG, "Déconnexion Wi-Fi, raison=%d",
+                 event ? event->reason : -1);
+
+        if (s_retry_count++ < WIFI_MAX_RETRY) {
+            ESP_LOGI(TAG, "Nouvelle tentative (%d)", s_retry_count);
+            esp_wifi_connect();
+        } else {
+            xEventGroupSetBits(s_wifi_events, WIFI_FAIL_BIT);
+        }
+    } else if (event_base == IP_EVENT &&
+               event_id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
+        ESP_LOGI(TAG, "Adresse IP : " IPSTR, IP2STR(&event->ip_info.ip));
+        s_retry_count = 0;
+        xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
     }
 }
+
 
 
 
@@ -182,6 +227,8 @@ esp_err_t wifi_sta_start(void)
              sizeof(wifi_config.sta.ssid), "%s", WIFI_SSID);
     snprintf((char *)wifi_config.sta.password,
              sizeof(wifi_config.sta.password), "%s", WIFI_PASSWORD);
+
+    ESP_LOGI(TAG, "WIFI_SSID=%s, WIFI_PASSWORD=%s",WIFI_SSID, WIFI_PASSWORD);
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));

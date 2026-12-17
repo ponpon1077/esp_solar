@@ -6,6 +6,8 @@ const ipElement = document.getElementById("wifi-ip");
 const wifiList = document.getElementById("wifi-list");
 const networksElement = document.getElementById("wifi-networks");
 
+let connectedSsid = "";
+
 async function updateWifi() {
   try {
     const response = await fetch("/api/wifi", { cache: "no-store" });
@@ -19,6 +21,9 @@ async function updateWifi() {
     if (typeof data.rssi !== "number") {
       throw new Error("RSSI invalide");
     }
+
+    connectedSsid = data.ssid || "";
+    ssidElement.textContent = connectedSsid || "Inconnu";
 
     const level = data.rssi >= -60 ? 4
       : data.rssi >= -70 ? 3
@@ -72,11 +77,16 @@ icon.addEventListener("click", async () => {
       }
 
       for (const network of networks) {
-        const item = document.createElement("div");
-        item.className = "wifi-network";
-        item.textContent =
-          `${network.ssid || "(réseau masqué)"} — ${network.rssi} dBm`;
-        networksElement.appendChild(item);
+          const item = document.createElement("div");
+	  item.className = "wifi-network";
+	  const isConnected = network.ssid === connectedSsid;
+	  item.textContent =
+	      `${isConnected ? "✓ " : ""}${network.ssid || "(réseau masqué)"} — ${network.rssi} dBm`;
+	  if (isConnected) {
+	      item.classList.add("connected-network");
+	  }
+
+	  networksElement.appendChild(item);
       }
     } catch {
       networksElement.textContent = "Impossible de rechercher les réseaux.";
