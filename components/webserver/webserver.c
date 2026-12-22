@@ -21,30 +21,43 @@ static const char *content_type_for_path(const char *path){
   if (ext == NULL) {
     return "application/octet-stream";
   }
-    if (strcasecmp(ext, ".html") == 0 || strcasecmp(ext, ".htm") == 0)
+  if (strcasecmp(ext, ".html") == 0 || strcasecmp(ext, ".htm") == 0){
     return "text/html; charset=utf-8";
-    if (strcasecmp(ext, ".css") == 0)
+  }
+  if (strcasecmp(ext, ".css") == 0) {
     return "text/css; charset=utf-8";
-    if (strcasecmp(ext, ".js") == 0)
+  }    
+  if (strcasecmp(ext, ".js") == 0){
     return "application/javascript;charset=utf-8";
-    if (strcasecmp(ext, ".json") == 0)
+  }
+  if (strcasecmp(ext, ".json") == 0){
     return "application/json; charset=utf-8";
-    if (strcasecmp(ext, ".svg") == 0)
+  }
+  if (strcasecmp(ext, ".svg") == 0){
     return "image/svg+xml";
-    if (strcasecmp(ext, ".png") == 0)
+  }
+  if (strcasecmp(ext, ".png") == 0){
     return "image/png";
-    if (strcasecmp(ext, ".jpg") == 0 || strcasecmp(ext, ".jpeg") == 0)
-    return "image/jpeg";
-    if (strcasecmp(ext, ".gif") == 0)
+  }
+  if (strcasecmp(ext, ".jpg") == 0 || strcasecmp(ext, ".jpeg") == 0){
+      return "image/jpeg";
+  }
+  if (strcasecmp(ext, ".gif") == 0){
     return "image/gif";
-    if (strcasecmp(ext, ".ico") == 0)
+  }
+  if (strcasecmp(ext, ".ico") == 0){
     return "image/x-icon";
-    if (strcasecmp(ext, ".txt") == 0)
+  }
+  if (strcasecmp(ext, ".txt") == 0){
     return "text/plain; charset=utf-8";
-    if (strcasecmp(ext, ".woff") == 0)
+  }
+  if (strcasecmp(ext, ".woff") == 0) {
     return "font/woff";
-    if (strcasecmp(ext, ".woff2") == 0)        return "font/woff2";
-    return "application/octet-stream";
+  }
+  if (strcasecmp(ext, ".woff2") == 0) {
+    return "font/woff2";
+  }
+  return "application/octet-stream";
 }
 
 static esp_err_t static_file_handler(httpd_req_t *req){
@@ -97,25 +110,26 @@ static esp_err_t static_file_handler(httpd_req_t *req){
   }
 
 
-esp_err_t webserver_start(void)
-{
-  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  // Active les URI de type /* afin que le gestionnaire serve les fichiers
-  // situés dans les sous-dossiers.
-  config.uri_match_fn = httpd_uri_match_wildcard;
-  httpd_handle_t server = NULL;
-  esp_err_t err = httpd_start(&server, &config);
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "Démarrage HTTP impossible : %s",
-	     esp_err_to_name(err));
-    return err;
-  }
+  esp_err_t webserver_start(wifi_event_context_t *ctx) {
 
- err = wifi_web_handler_register(server);
-if (err != ESP_OK) {
-    httpd_stop(server);
-    return err;
-}
+    wifi_event_context_t *s_wifi_ctx = ctx;
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+
+    // Active les URI de type /* afin que le gestionnaire serve les fichiers
+    // situés dans les sous-dossiers.
+    config.uri_match_fn = httpd_uri_match_wildcard;
+    httpd_handle_t server = NULL;
+    esp_err_t err = httpd_start(&server, &config);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "Démarrage HTTP impossible : %s", esp_err_to_name(err));
+      return err;
+      }
+
+    err = wifi_web_handler_register(server,s_wifi_ctx);
+      if (err != ESP_OK) {
+        httpd_stop(server);
+        return err;
+        }
 
   httpd_uri_t files_uri = {
     .uri = "/*",

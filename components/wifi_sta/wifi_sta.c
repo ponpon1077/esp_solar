@@ -1,7 +1,14 @@
 #include "wifi_sta.h"
+#include "wifi_ap.h"
+#include "wifi_event_context.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <inttypes.h>
+
+#include "nvs.h"
+#include "nvs_flash.h"
 
 #include "esp_event.h"
 #include "esp_log.h"
@@ -10,13 +17,18 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 
-#ifndef WIFI_SSID
+#define WIFI_SSID_MAX_LEN     33
+#define WIFI_PASSWORD_MAX_LEN 65
+
+/*#ifndef WIFI_SSID
 #error "Definir WIFI_SSID dans main/CMakeLists.txt"
 #endif
 
 #ifndef WIFI_PASSWORD
 #error "Definir WIFI_PASSWORD dans main/CMakeLists.txt"
 #endif
+
+*/
 
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT      BIT1
@@ -25,6 +37,47 @@
 static const char *TAG = "wifi_sta";
 static EventGroupHandle_t s_wifi_events;
 static int s_retry_count;
+
+static esp_err_t wifi_credentials_load(char *ssid, size_t ssid_len,
+                                       char *password, size_t password_len)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("wifi_cfg", NVS_READONLY, &handle);
+    if (err != ESP_OK) {
+        return err; // Par exemple ESP_ERR_NVS_NOT_FOUND
+    }
+
+    size_t required = ssid_len;
+    err = nvs_get_str(handle, "ssid", ssid, &required);
+
+    if (err == ESP_OK) {
+        required = password_len;
+        err = nvs_get_str(handle, "password", password, &required);
+    }
+
+    nvs_close(handle);
+    return err;
+}
+
+esp_err_t wifi_credentials_save(const char *ssid, const char *password)
+{
+    if (ssid == NULL || password == NULL ||
+        strlen(ssid) == 0 || strlen(ssid) > 32 ||
+        strlen(password) > 64) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("wifi_cfg", NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+
+    err = nvs_set_str(handle, "ssid", ssid);
+    if (err == ESP_OK) err = nvs_set_str(handle, "password", password);
+    if (err == ESP_OK) err = nvs_commit(handle);
+
+    nvs_close(handle);
+    return err;
+}
 
 esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
                             int8_t *rssi, char *ip, size_t ip_len)
@@ -62,121 +115,18 @@ esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
     return ESP_OK;
 }
 
-esp_err_t wifi_sta_scan_networks(
-    wifi_sta_network_t *networks,
-    size_t max_networks,
-    size_t *network_count)
-{
-    if (networks == NULL || max_networks == 0 || network_count == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
+static void wifi_event_handler(void *arg, esp_event_base_t event_base,
+                               int32_t event_id, void *event_data) {
+  wifi_event_context_t *ctx = arg;
 
-    *network_count = 0;
-
-    uint16_t record_count = max_networks > UINT16_MAX
-        ? UINT16_MAX
-        : (uint16_t)max_networks;
-
-    wifi_scan_config_t scan_config = {0};
-
-    /* Attend la fin du scan avant de récupérer les résultats. */
-    esp_err_t err = esp_wifi_scan_start(&scan_config, true);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    wifi_ap_record_t *records = calloc(record_count, sizeof(*records));
-    if (records == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    err = esp_wifi_scan_get_ap_records(&record_count, records);
-    if (err == ESP_OK) {
-        for (uint16_t i = 0; i < record_count; i++) {
-	  char ssid[33];
-
-          snprintf(ssid, sizeof(ssid), "%s", (const char *)records[i].ssid);
-
-	  /*
-	   * Ne fusionne pas les réseaux masqués : leur SSID est vide,
-	   * et ils peuvent correspondre à des réseaux différents.
-	   */
-	  if (ssid[0] == '\0') {
-	    continue;
-	  }
-
-	  size_t existing = 0;
-	  while (existing < *network_count &&
-		 strcmp(networks[existing].ssid, ssid) != 0) {
-	    existing++;
-	  }
-
-	  if (existing < *network_count) {
-	    /* Même SSID : conserve le signal le plus fort. */
-	    if (records[i].rssi > networks[existing].rssi) {
-	      networks[existing].rssi = records[i].rssi;
-	    }
-	  } else if (*network_count < max_networks) {
-	    snprintf(networks[*network_count].ssid,
-		     sizeof(networks[*network_count].ssid),
-		     "%s", ssid);
-	    networks[*network_count].rssi = records[i].rssi;
-	    (*network_count)++;
-	  }
-        }
-
-        *network_count = record_count;
-    }
-
-    free(records);
-    return err;
-}  
-
-
-/*static void wifi_event_handler(
-    void *arg,
-    esp_event_base_t event_base,
-    int32_t event_id,
-    void *event_data)
-{
-    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
-    } else if (event_base == WIFI_EVENT &&
-               event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (s_retry_count++ < WIFI_MAX_RETRY) {
-            esp_wifi_connect();
-        } else {
-            xEventGroupSetBits(s_wifi_events, WIFI_FAIL_BIT);
-        }
-    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-        ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
-        ESP_LOGI(TAG, "Adresse IP : " IPSTR, IP2STR(&event->ip_info.ip));
-        s_retry_count = 0;
-        xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
-    } else if (event_base == WIFI_EVENT &&
-           event_id == WIFI_EVENT_STA_DISCONNECTED) {
-        wifi_event_sta_disconnected_t *event =(wifi_event_sta_disconnected_t *)event_data;
-        ESP_LOGW(TAG, "Déconnexion Wi-Fi, raison=%d", event->reason);
-        if (s_retry_count++ < WIFI_MAX_RETRY) {
-         esp_wifi_connect();
-        } else {
-        xEventGroupSetBits(s_wifi_events, WIFI_FAIL_BIT);
-        }
-    }
-    }*/
-
-static void wifi_event_handler(
-    void *arg,
-    esp_event_base_t event_base,
-    int32_t event_id,
-    void *event_data)
-{
-    ESP_LOGI(TAG, "Événement reçu : base=%s, id=%" PRId32,
+  ESP_LOGI(TAG, "Événement reçu : base=%s, id=%" PRId32,
              event_base, event_id);
 
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+      if (ctx->connect_on_sta_start && !ctx->scan_in_progress) {
         ESP_LOGI(TAG, "STA_START : tentative de connexion");
         esp_wifi_connect();
+        }
     } else if (event_base == WIFI_EVENT &&
                event_id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *event =
@@ -203,32 +153,76 @@ static void wifi_event_handler(
 
 
 
-esp_err_t wifi_sta_start(void)
-{
-    s_wifi_events = xEventGroupCreate();
+esp_err_t wifi_sta_start(wifi_event_context_t *ctx) {
+  if (ctx == NULL) {
+    return ESP_ERR_INVALID_ARG;
+  }
+
+  wifi_event_context_t  *s_wifi_ctx = ctx;
+
+
+  s_wifi_events = xEventGroupCreate();
     if (s_wifi_events == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
+
+    if (esp_netif_create_default_wifi_sta() == NULL) {
+        return ESP_FAIL;
+    }
+
+    esp_err_t err = wifi_ap_init();
+    if (err != ESP_OK) {
+        return err;
+    }
 
     wifi_init_config_t init_config = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init_config));
 
     ESP_ERROR_CHECK(esp_event_handler_register(
-        WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
+        WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, s_wifi_ctx));
     ESP_ERROR_CHECK(esp_event_handler_register(
-        IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL));
+        IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, s_wifi_ctx));
+
+    char ssid[WIFI_SSID_MAX_LEN] = {0};
+    char password[WIFI_PASSWORD_MAX_LEN] = {0};
+
+    esp_err_t cred_err =
+        wifi_credentials_load(ssid, sizeof(ssid), password, sizeof(password));
+
+    s_wifi_ctx->connect_on_sta_start = (cred_err == ESP_OK);
+
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Aucun identifiant Wi-Fi enregistré; démarrage en AP");
+
+        err = wifi_ap_start();  // Configure l'AP et passe en mode AP
+        if (err != ESP_OK) {
+            return err;
+        }
+
+        return esp_wifi_start(); // Démarre le pilote pour la première fois
+    }
 
     wifi_config_t wifi_config = {0};
-    snprintf((char *)wifi_config.sta.ssid,
-             sizeof(wifi_config.sta.ssid), "%s", WIFI_SSID);
-    snprintf((char *)wifi_config.sta.password,
-             sizeof(wifi_config.sta.password), "%s", WIFI_PASSWORD);
+    size_t ssid_len = strlen(ssid);
+    size_t password_len = strlen(password);
 
-    ESP_LOGI(TAG, "WIFI_SSID=%s, WIFI_PASSWORD=%s",WIFI_SSID, WIFI_PASSWORD);
+    if (ssid_len == 0 || ssid_len > sizeof(wifi_config.sta.ssid) ||
+        password_len > sizeof(wifi_config.sta.password)) {
+      //        return ESP_ERR_INVALID_ARG;
+     ESP_LOGW(TAG, "Identifiants Wi-Fi invalides; démarrage en AP");
+
+     err = wifi_ap_start();
+     if (err != ESP_OK) {
+       return err;
+     }
+     return esp_wifi_start(); 
+    }
+
+    memcpy(wifi_config.sta.ssid, ssid, ssid_len);
+    memcpy(wifi_config.sta.password, password, password_len);
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
@@ -245,6 +239,6 @@ esp_err_t wifi_sta_start(void)
         return ESP_OK;
     }
 
-    ESP_LOGE(TAG, "Connexion Wi-Fi impossible");
-    return ESP_FAIL;
+    ESP_LOGW(TAG, "Connexion Wi-Fi impossible; basculement en AP");
+    return wifi_ap_start(); // Le pilote tourne déjà : ne pas rappeler esp_wifi_start()
 }
