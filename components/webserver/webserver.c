@@ -112,7 +112,9 @@ static esp_err_t static_file_handler(httpd_req_t *req){
 
   esp_err_t webserver_start(wifi_event_context_t *ctx) {
 
-    wifi_event_context_t *s_wifi_ctx = ctx;
+     if (ctx == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 
     // Active les URI de type /* afin que le gestionnaire serve les fichiers
@@ -125,7 +127,7 @@ static esp_err_t static_file_handler(httpd_req_t *req){
       return err;
       }
 
-    err = wifi_web_handler_register(server,s_wifi_ctx);
+    err = wifi_web_handler_register(server,ctx);
       if (err != ESP_OK) {
         httpd_stop(server);
         return err;
