@@ -20,15 +20,6 @@
 #define WIFI_SSID_MAX_LEN     33
 #define WIFI_PASSWORD_MAX_LEN 65
 
-/*#ifndef WIFI_SSID
-#error "Definir WIFI_SSID dans main/CMakeLists.txt"
-#endif
-
-#ifndef WIFI_PASSWORD
-#error "Definir WIFI_PASSWORD dans main/CMakeLists.txt"
-#endif
-
-*/
 
 #define WIFI_CONNECTED_BIT BIT0
 #define WIFI_FAIL_BIT      BIT1
@@ -76,6 +67,58 @@ esp_err_t wifi_credentials_save(const char *ssid, const char *password)
     nvs_close(handle);
     return err;
 }
+
+esp_err_t wifi_sta_connect_saved(wifi_event_context_t *ctx,
+                                 const char *ssid,
+                                 const char *password)
+{
+    if (ctx == NULL || ssid == NULL || password == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    const size_t ssid_len = strlen(ssid);
+    const size_t password_len = strlen(password);
+
+    if (ssid_len == 0 || ssid_len > 32 || password_len > 64) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    // Les réseaux ouverts acceptent un mot de passe vide.
+    // Pour WPA/WPA2, vérifier aussi côté interface qu’il contient au moins 8 caractères.
+
+    esp_err_t err = wifi_credentials_save(ssid, password);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    wifi_config_t config = {0};
+    memcpy(config.sta.ssid, ssid, ssid_len);
+    memcpy(config.sta.password, password, password_len);
+
+    // Conserver le point d’accès afin de garder l’accès au serveur web
+    // pendant la tentative de connexion.
+    err = esp_wifi_set_mode(WIFI_MODE_APSTA);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = esp_wifi_set_config(WIFI_IF_STA, &config);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    xEventGroupClearBits(ctx->wifi_events,
+                         WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
+
+    ctx->retry_count = 0;
+    ctx->connect_on_sta_start = false;
+
+    // Arrêter une tentative en cours avant d’en démarrer une nouvelle.
+    (void)esp_wifi_disconnect();
+
+    return esp_wifi_connect();
+}
+
 
 esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
                             int8_t *rssi, char *ip, size_t ip_len)

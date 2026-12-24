@@ -8,26 +8,103 @@
 </head>
 <body>
   <header class="topbar">
-    <div id="wifi"
-	 class="wifi-indicator"
-	 role="img"
-	 aria-label="Wi-Fi indisponible">
-      <span class="wifi-bar"></span>
-      <span class="wifi-bar"></span>
-      <span class="wifi-bar"></span>
-      <span class="wifi-bar"></span>
+    <div id="wifi" class="wifi-indicator">
+      <span class="wifi-bar" aria-hidden="true"></span>
+      <span class="wifi-bar" aria-hidden="true"></span>
+      <span class="wifi-bar" aria-hidden="true"></span>
+      <span class="wifi-bar" aria-hidden="true"></span>
 
-      <div id="wifi-tooltip" class="wifi-tooltip" role="tooltip">
+      <div id="wifi-tooltip" class="wifi-tooltip" role="status">
         <div>Réseau : <span id="wifi-ssid">—</span></div>
         <div>Adresse IP : <span id="wifi-ip">—</span></div>
       </div>
 
-      <div id="wifi-list" class="wifi-list" hidden>
-	<div class="wifi-list-title">Réseaux disponibles</div>
-	<div id="wifi-networks">Cliquez pour rechercher…</div>
-      </div>
+      <section id="wifi-list" class="wifi-list" aria-label="Configuration Wi-Fi" hidden>
+        <div class="wifi-list-title">Réseaux disponibles</div>
 
+<button
+  id="wifi-scan"
+  class="scan-button"
+  type="button"
+  aria-label="Rechercher les réseaux Wi-Fi"
+  title="Rechercher les réseaux Wi-Fi"
+>
+  <svg
+    class="scan-icon"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <defs
+     id="defs1">
+      <marker
+       style="overflow:visible"
+       id="RoundedArrow"
+       refX="0"
+       refY="0"
+       orient="auto-start-reverse"
+       markerWidth="1"
+       markerHeight="1"
+       viewBox="0 0 1 1"
+       preserveAspectRatio="xMidYMid">
+	<path
+         d="M -0.55862149,-10.861988 16.432637,-2.3663585 a 2.6456693,2.6456693 0 0 1 0,4.732717 L -0.55862149,10.861988 A 3.2702272,3.2702271 0 0 1 -5.2913387,7.9370079 V -7.9370079 a 3.2702272,3.2702271 0 0 1 4.73271721,-2.9249801 z"
+         style="fill:context-stroke;fill-rule:evenodd;stroke:none;stroke-width:2.64567"
+         id="path8" />
+      </marker>
+    </defs>
+     <g id="layer1">
+    <path
+       style="fill:none;stroke:#000000;stroke-linecap:square;stroke-dasharray:none;marker-end:url(#RoundedArrow)"
+       id="path3"
+       d="m 21.848078,13.736482 a 10,10 0 0 1 -4.112314,6.455039 10,10 0 0 1 -7.472246,1.656556"/>
+    <path
+        style="fill:none;stroke:#000000;stroke-linecap:square;stroke-dasharray:none;marker-end:url(#RoundedArrow)"
+       id="path4"
+      d="M 5.5716253,19.660033 A 10,10 0 0 1 2.0375542,12.871145 10,10 0 0 1 4.3390571,5.5717116" />
+    <path
+       style="fill:none;stroke:#000000;stroke-linecap:square;stroke-dasharray:none;marker-end:url(#RoundedArrow)"
+       id="path5"
+       d="M 8.5797983,2.6030739 A 10,10 0 0 1 16.226183,2.9369222 10,10 0 0 1 21.396926,8.579799"/>
+  </g>
+    
+  </svg>
+</button>
 
+        <div id="wifi-networks" aria-live="polite">
+          Cliquez sur « Rechercher les réseaux ».
+        </div>
+
+        <form id="wifi-connect-form" hidden class="wifi-connect-form">
+          <p><strong id="selected-ssid"/></p>
+	  <div class="wifi_password">
+	    <span aria-hidden="true">🔒</span>
+            <input
+              id="wifi-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              maxlength="64"
+             />
+ 	    <div class="toggle-button">
+             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="eye-icon">
+              <path d="M12 15a3 3 0 100-6 3 3 0 000 6z" />
+              <path fill-rule="evenodd" d="M1.323 11.447C2.811 6.976 7.028 3.75 12.001 3.75c4.97 0 9.185 3.223 10.675 7.69.12.362.12.752 0 1.113-1.487 4.471-5.705 7.697-10.677 7.697-4.97 0-9.186-3.223-10.675-7.69a1.762 1.762 0 010-1.113zM17.25 12a5.25 5.25 0 11-10.5 0 5.25 5.25 0 0110.5 0z" clip-rule="evenodd" />
+             </svg>
+	     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="eye-icon">
+	       <path d="M3.53 2.47a.75.75 0 00-1.06 1.06l18 18a.75.75 0 101.06-1.06l-18-18zM22.676 12.553a11.249 11.249 0 01-2.631 4.31l-3.099-3.099a5.25 5.25 0 00-6.71-6.71L7.759 4.577a11.217 11.217 0 014.242-.827c4.97 0 9.185 3.223 10.675 7.69.12.362.12.752 0 1.113z" />
+	       <path d="M15.75 12c0 .18-.013.357-.037.53l-4.244-4.243A3.75 3.75 0 0115.75 12zM12.53 15.713l-4.243-4.244a3.75 3.75 0 004.243 4.243z" />
+	       <path d="M6.75 12c0-.619.107-1.213.304-1.764l-3.1-3.1a11.25 11.25 0 00-2.63 4.31c-.12.362-.12.752 0 1.114 1.489 4.467 5.704 7.69 10.675 7.69 1.5 0 2.933-.294 4.242-.827l-2.477-2.477A5.25 5.25 0 016.75 12z" />
+	     </svg> 
+            </div>
+	  </div>
+
+          <button type="submit">Se connecter</button>
+          <button id="wifi-cancel" type="button">Annuler</button>
+        </form>
+
+        <div id="wifi-message" role="status" aria-live="polite"></div>
+      </section>
     </div>
   </header>
 

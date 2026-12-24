@@ -1,11 +1,31 @@
+"use strict";
+
 const icon = document.getElementById("wifi");
 const bars = document.querySelectorAll("#wifi .wifi-bar");
 const ssidElement = document.getElementById("wifi-ssid");
 const ipElement = document.getElementById("wifi-ip");
+
 const wifiList = document.getElementById("wifi-list");
+const scanButton = document.getElementById("wifi-scan");
 const networksElement = document.getElementById("wifi-networks");
+const messageElement = document.getElementById("wifi-message");
+
+const connectForm = document.getElementById("wifi-connect-form");
+const selectedSsidElement = document.getElementById("selected-ssid");
+const passwordInput = document.getElementById("wifi-password");
+const cancelButton = document.getElementById("wifi-cancel");
 
 let connectedSsid = "";
+
+function setSignalLevel(level) {
+  bars.forEach((bar, index) => {
+    bar.style.backgroundColor = index < level ? "#22a447" : "#bbb";
+  });
+}
+
+function setMessage(text) {
+  messageElement.textContent = text;
+}
 
 async function updateWifi() {
   try {
@@ -21,11 +41,7 @@ async function updateWifi() {
 
     if (modeData.mode === "AP") {
       connectedSsid = "";
-
-      bars.forEach(bar => {
-        bar.style.backgroundColor = "#bbb";
-      });
-
+      setSignalLevel(0);
       ssidElement.textContent = "Mode point d’accès";
       ipElement.textContent = "—";
       icon.setAttribute("aria-label", "Wi-Fi en mode point d’accès");
@@ -37,54 +53,44 @@ async function updateWifi() {
     });
 
     if (!response.ok) {
-      throw new Error("Réponse Wi-Fi invalide");
+      throw new Error("Informations Wi-Fi indisponibles");
     }
 
     const data = await response.json();
-
-    if (typeof data.rssi !== "number") {
-      throw new Error("RSSI invalide");
-    }
 
     connectedSsid = data.ssid || "";
     ssidElement.textContent = connectedSsid || "Inconnu";
     ipElement.textContent = data.ip || "Inconnue";
 
-    const level = data.rssi >= -60 ? 4
-      : data.rssi >= -70 ? 3
-      : data.rssi >= -80 ? 2
+    const rssi = Number(data.rssi);
+    const level = rssi >= -60 ? 4
+      : rssi >= -70 ? 3
+      : rssi >= -80 ? 2
       : 1;
 
-    bars.forEach((bar, i) => {
-      bar.style.backgroundColor = i < level ? "#22a447" : "#bbb";
-    });
-
+    setSignalLevel(level);
     icon.setAttribute(
       "aria-label",
-      `Wi-Fi connecté : ${connectedSsid || "Inconnu"}, ` +
-      `IP ${data.ip || "inconnue"}, signal ${data.rssi} dBm`
+      `Wi-Fi connecté : ${connectedSsid || "Inconnu"}`
     );
-  } catch {
-    connectedSsid = "";
-
-    bars.forEach(bar => {
-      bar.style.backgroundColor = "#bbb";
-    });
-
+  } catch (error) {
+    setSignalLevel(0);
     ssidElement.textContent = "Indisponible";
     ipElement.textContent = "Indisponible";
     icon.setAttribute("aria-label", "Wi-Fi indisponible");
+    console.error("Mise à jour Wi-Fi impossible :", error);
   }
 }
 
-icon.addEventListener("click", async () => {
-  wifiList.hidden = !wifiList.hidden;
-
-  if (wifiList.hidden) {
-    return;
-  }
-
+async function scanNetworks() {
+  scanButton.disabled = true;
+  scanButton.classList.add("scanning");
+  scanButton.setAttribute("aria-busy", "true");
   networksElement.textContent = "Recherche des réseaux…";
+  setMessage("");
+
+  connectForm.hidden = true;
+  passwordInput.value = "";
 
   try {
     const response = await fetch("/api/wifi/scan", {
@@ -92,7 +98,7 @@ icon.addEventListener("click", async () => {
     });
 
     if (!response.ok) {
-      throw new Error("Échec de la recherche");
+      throw new Error(`Erreur HTTP ${response.status}`);
     }
 
     const networks = await response.json();
@@ -104,29 +110,122 @@ icon.addEventListener("click", async () => {
     }
 
     for (const network of networks) {
-      const item = document.createElement("div");
-      item.className = "wifi-network";
-
-      const isConnected = network.ssid === connectedSsid;
-      const ssid = network.ssid || "(réseau masqué)";
+      const ssid = typeof network.ssid === "string" ? network.ssid : "";
       const rssi = typeof network.rssi === "number"
         ? `${network.rssi} dBm`
         : "signal inconnu";
 
-      item.textContent =
-        `${isConnected ? "✓ " : ""}${ssid} — ${rssi}`;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "wifi-network";
+      button.textContent = ssid
+        ? `${ssid} — ${rssi}`
+        : "(réseau masqué)";
+      button.disabled = ssid.length === 0;
 
-      if (isConnected) {
-        item.classList.add("connected-network");
+      if (ssid === connectedSsid) {
+        button.classList.add("connected-network");
       }
 
-      networksElement.appendChild(item);
+      button.addEventListener("click", () => {
+        selectedSsidElement.textContent = ssid;
+        connectForm.hidden = false;
+        passwordInput.value = "";
+        setMessage("");
+        passwordInput.focus();
+      });
+
+      networksElement.appendChild(button);
     }
-  } catch {
-    networksElement.textContent =
-      "Impossible de rechercher les réseaux.";
+  } catch (error) {
+    networksElement.textContent = "Impossible de rechercher les réseaux.";
+    console.error("Scan Wi-Fi impossible :", error);
+  } finally {
+    scanButton.disabled = false;
+    scanButton.classList.remove("scanning");
+    scanButton.removeAttribute("aria-busy");
+  }
+}
+
+
+// Ouvre la liste et lance automatiquement le scan.
+// Les clics dans la liste elle-même ne la referment pas.
+icon.addEventListener("click", (event) => {
+  if (event.target.closest("#wifi-list")) {
+    return;
+  }
+
+  const opening = wifiList.hidden;
+  wifiList.hidden = !opening;
+
+  if (opening) {
+    scanNetworks();
   }
 });
 
+// Le bouton permet de relancer le scan manuellement.
+scanButton.addEventListener("click", scanNetworks);
+
+// Envoie le réseau sélectionné et son mot de passe à l’ESP32.
+connectForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const ssid = selectedSsidElement.textContent;
+  const password = passwordInput.value;
+
+  if (!ssid) {
+    setMessage("Sélectionne d’abord un réseau.");
+    return;
+  }
+
+  const submitButton = connectForm.querySelector(
+    'button[type="submit"]'
+  );
+
+  submitButton.disabled = true;
+  setMessage(`Tentative de connexion à ${ssid}…`);
+
+  try {
+    const body = new URLSearchParams();
+    body.set("ssid", ssid);
+    body.set("password", password);
+
+    const response = await fetch("/api/wifi/connect", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: body.toString()
+    });
+
+    if (!response.ok) {
+      throw new Error(`Erreur HTTP ${response.status}`);
+    }
+
+    setMessage(
+      "Tentative lancée. La connexion peut prendre quelques secondes."
+    );
+
+    // Efface le mot de passe du champ après l’envoi.
+    passwordInput.value = "";
+
+    // Actualise les informations de connexion après quelques secondes.
+    window.setTimeout(updateWifi, 3000);
+    window.setTimeout(updateWifi, 7000);
+  } catch (error) {
+    setMessage("Impossible de lancer la connexion.");
+    console.error("Demande de connexion Wi-Fi échouée :", error);
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+cancelButton.addEventListener("click", () => {
+  connectForm.hidden = true;
+  passwordInput.value = "";
+  setMessage("");
+});
+
+// Mise à jour au chargement, puis périodiquement.
 updateWifi();
-setInterval(updateWifi, 10000);
+window.setInterval(updateWifi, 10000);

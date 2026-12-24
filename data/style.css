@@ -101,3 +101,67 @@
   background-color: #222;
   color: #fff;
 }
+
+.scan-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 7px;
+  border:none;
+  cursor: pointer;
+}
+
+.scan-button:hover {
+  background: #f0f0f0;
+}
+
+.scan-button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.scan-icon {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scan-button.scanning .scan-icon {
+  animation: scan-spin 0.9s linear infinite;
+}
+
+@keyframes scan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-button.scanning .scan-icon {
+    animation-duration: 2.5s;
+  }
+}
+
+.wifi-connect-form p{
+    margin-bottom: 0;
+    text-align: center;
+}
+
+.toggle-button {
+    position: absolute;
+    display: inline-flex;
+    right: 21px;
+    cursor: pointer;
+}
+
+svg.eye-icon {
+    width: 20px;
+    height: 20px;
+}
+
