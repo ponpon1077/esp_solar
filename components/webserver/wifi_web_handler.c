@@ -86,91 +86,114 @@ static esp_err_t wifi_info_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, response);
 }
 
-static esp_err_t wifi_scan_handler(httpd_req_t *req) {
-  wifi_scan_network_t networks[WIFI_STA_MAX_SCAN_RESULTS] = {0};
-  size_t network_count = 0;
-  wifi_event_context_t *ctx = (wifi_event_context_t *)req->user_ctx;
+static esp_err_t wifi_scan_handler(httpd_req_t *req)
+{
+    wifi_event_context_t *ctx = (wifi_event_context_t *)req->user_ctx;
+    wifi_scan_network_t networks[WIFI_STA_MAX_SCAN_RESULTS] = {0};
+    size_t network_count = 0;
+    char *response = NULL;
+    const size_t response_size = WIFI_STA_MAX_SCAN_RESULTS * 256 + 3;
+    esp_err_t err = ESP_OK;
+    const char *error_message = NULL;
+    const char *error_status = "500 Internal Server Error";
 
-  if (ctx == NULL) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                               "Contexte absent");
+    if (ctx == NULL || ctx->mutex == NULL) {
+        return httpd_resp_send_err(
+            req, HTTPD_500_INTERNAL_SERVER_ERROR, "Contexte absent");
+    }
 
-  ctx->scan_in_progress = true;
+    if (xSemaphoreTake(ctx->mutex, portMAX_DELAY) != pdTRUE) {
+        return httpd_resp_send_err(
+            req, HTTPD_500_INTERNAL_SERVER_ERROR, "Mutex indisponible");
+    }
 
-  esp_err_t err =
-      wifi_scan_networks(networks, WIFI_STA_MAX_SCAN_RESULTS, &network_count);
+    if (ctx->scan_in_progress) {
+        xSemaphoreGive(ctx->mutex);
+        httpd_resp_set_status(req, "409 Conflict");
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        return httpd_resp_sendstr(req, "{\"error\":\"Scan déjà en cours\"}");
+    }
 
-  if (err != ESP_OK) {
-    ESP_LOGE(TAG, "Échec du scan Wi-Fi : %s", esp_err_to_name(err));
-    httpd_resp_set_status(req, "503 Service Unavailable");
-    httpd_resp_set_type(req, "application/json; charset=utf-8");
-    return httpd_resp_sendstr(req, "{\"error\":\"Échec du scan Wi-Fi\"}");
-  }
+    ctx->scan_in_progress = true;
+    xSemaphoreGive(ctx->mutex);
 
-  /* Chaque SSID peut nécessiter jusqu'à 6 caractères JSON échappés
-   * par octet, plus le RSSI et la structure JSON.
-  */
+    err = wifi_scan_networks(
+        networks, WIFI_STA_MAX_SCAN_RESULTS, &network_count);
 
-  const size_t response_size = WIFI_STA_MAX_SCAN_RESULTS * 256 + 3;
+    if (err == ESP_OK) {
+        response = malloc(response_size);
 
-  char *response = malloc(response_size);
-  if (response == NULL) {
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                        "Mémoire insuffisante");
-    return ESP_FAIL;
-  }
+        if (response != NULL) {
+            size_t used = 0;
+            int written = snprintf(response, response_size, "[");
 
-  size_t used = 0;
-  int written = snprintf(response, response_size, "[");
-  if (written < 0 || (size_t)written >= response_size) {
+            if (written >= 0 && (size_t)written < response_size) {
+                used = (size_t)written;
+
+                for (size_t i = 0; i < network_count && err == ESP_OK; i++) {
+                    char escaped_ssid[sizeof(networks[i].ssid) * 6] = {0};
+
+                    err = json_escape(
+                        networks[i].ssid,
+                        escaped_ssid,
+                        sizeof(escaped_ssid));
+
+                    if (err == ESP_OK) {
+                        written = snprintf(
+                            response + used, response_size - used,
+                            "%s{\"ssid\":\"%s\",\"rssi\":%d}",
+                            i == 0 ? "" : ",",
+                            escaped_ssid,
+                            (int)networks[i].rssi);
+
+                        if (written < 0 ||
+                            (size_t)written >= response_size - used) {
+                            err = ESP_ERR_INVALID_SIZE;
+                        } else {
+                            used += (size_t)written;
+                        }
+                    }
+                }
+
+                if (err == ESP_OK && used + 2 <= response_size) {
+                    response[used++] = ']';
+                    response[used] = '\0';
+                } else if (err == ESP_OK) {
+                    err = ESP_ERR_INVALID_SIZE;
+                }
+            } else {
+                err = ESP_FAIL;
+            }
+        } else {
+            err = ESP_ERR_NO_MEM;
+        }
+    }
+
+    if (err == ESP_OK) {
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        err = httpd_resp_send(req, response, strlen(response));
+    } else {
+        if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE) {
+            error_status = "500 Internal Server Error";
+            error_message = "Erreur de mémoire ou de taille";
+        } else {
+            error_status = "503 Service Unavailable";
+            error_message = "Échec du scan Wi-Fi ou de la préparation JSON";
+        }
+
+        httpd_resp_set_status(req, error_status);
+        httpd_resp_set_type(req, "application/json; charset=utf-8");
+        httpd_resp_sendstr(req, "{\"error\":\"Échec du scan Wi-Fi\"}");
+    }
+
     free(response);
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                        "Erreur de formatage");
-    return ESP_FAIL;
+
+    if (xSemaphoreTake(ctx->mutex, portMAX_DELAY) == pdTRUE) {
+        ctx->scan_in_progress = false;
+        xSemaphoreGive(ctx->mutex);
     }
 
-  used = (size_t)written;
-  for (size_t i = 0; i < network_count; i++) {
-    char escaped_ssid[sizeof(networks[i].ssid) * 6] = {0};
-    err = json_escape(networks[i].ssid, escaped_ssid, sizeof(escaped_ssid));
-    if (err != ESP_OK) {
-      free(response);
-      httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                          "Erreur de formatage du SSID");
-      return ESP_FAIL;
-    }
-
-    written = snprintf(response + used, response_size - used,
-                       "%s{\"ssid\":\"%s\",\"rssi\":%d}", i == 0 ? "" : ",",
-                       escaped_ssid, (int)networks[i].rssi);
-
-    if (written < 0 || (size_t)written >= response_size - used) {
-      free(response);
-      httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                          "Réponse trop longue");
-      return ESP_FAIL;
-    }
-
-    used += (size_t)written;
-  }
-
-  if (used + 2 > response_size) {
-    free(response);
-    httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
-                        "Réponse trop longue");
-    return ESP_FAIL;
-  }
-
-  response[used++] = ']';
-  response[used] = '\0';
-
-  httpd_resp_set_type(req, "application/json; charset=utf-8");
-
-  err = httpd_resp_send(req, response, used);
-
-  free(response);
-  ctx->scan_in_progress = false;
-  return err;
-  
+    return err;
 }
 
 

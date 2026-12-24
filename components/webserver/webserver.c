@@ -1,6 +1,7 @@
 #include "webserver.h"
 #include "wifi_sta.h"
 #include "wifi_web_handler.h"
+#include "wifi_mode_handler.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -132,6 +133,14 @@ static esp_err_t static_file_handler(httpd_req_t *req){
         httpd_stop(server);
         return err;
         }
+
+    err = wifi_mode_handler_register(server);
+    if (err != ESP_OK) {
+      httpd_stop(server);
+      return err;
+    }
+
+    
 
   httpd_uri_t files_uri = {
     .uri = "/*",

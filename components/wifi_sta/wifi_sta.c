@@ -135,7 +135,6 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
 
         if (ctx->retry_count++ < WIFI_MAX_RETRY) {
 	  ESP_LOGI(TAG, "Nouvelle tentative (%d/%d)", ctx->retry_count, WIFI_MAX_RETRY);
-	    ctx->retry_count++;
             esp_err_t err = esp_wifi_connect();
             if (err != ESP_OK) {
               ESP_LOGE(TAG, "esp_wifi_connect a échoué : %s",

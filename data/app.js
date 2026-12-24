@@ -2,7 +2,6 @@ const icon = document.getElementById("wifi");
 const bars = document.querySelectorAll("#wifi .wifi-bar");
 const ssidElement = document.getElementById("wifi-ssid");
 const ipElement = document.getElementById("wifi-ip");
-
 const wifiList = document.getElementById("wifi-list");
 const networksElement = document.getElementById("wifi-networks");
 
@@ -10,10 +9,35 @@ let connectedSsid = "";
 
 async function updateWifi() {
   try {
-    const response = await fetch("/api/wifi", { cache: "no-store" });
+    const modeResponse = await fetch("/api/wifi/mode", {
+      cache: "no-store"
+    });
+
+    if (!modeResponse.ok) {
+      throw new Error("Mode Wi-Fi indisponible");
+    }
+
+    const modeData = await modeResponse.json();
+
+    if (modeData.mode === "AP") {
+      connectedSsid = "";
+
+      bars.forEach(bar => {
+        bar.style.backgroundColor = "#bbb";
+      });
+
+      ssidElement.textContent = "Mode point d’accès";
+      ipElement.textContent = "—";
+      icon.setAttribute("aria-label", "Wi-Fi en mode point d’accès");
+      return;
+    }
+
+    const response = await fetch("/api/wifi", {
+      cache: "no-store"
+    });
 
     if (!response.ok) {
-      throw new Error("Réponse HTTP invalide");
+      throw new Error("Réponse Wi-Fi invalide");
     }
 
     const data = await response.json();
@@ -24,6 +48,7 @@ async function updateWifi() {
 
     connectedSsid = data.ssid || "";
     ssidElement.textContent = connectedSsid || "Inconnu";
+    ipElement.textContent = data.ip || "Inconnue";
 
     const level = data.rssi >= -60 ? 4
       : data.rssi >= -70 ? 3
@@ -34,21 +59,20 @@ async function updateWifi() {
       bar.style.backgroundColor = i < level ? "#22a447" : "#bbb";
     });
 
-    ssidElement.textContent = data.ssid || "Inconnu";
-    ipElement.textContent = data.ip || "Inconnue";
-
     icon.setAttribute(
       "aria-label",
-      `Wi-Fi connecté : ${data.ssid || "Inconnu"}, IP ${data.ip || "inconnue"}, signal ${data.rssi} dBm`
+      `Wi-Fi connecté : ${connectedSsid || "Inconnu"}, ` +
+      `IP ${data.ip || "inconnue"}, signal ${data.rssi} dBm`
     );
   } catch {
+    connectedSsid = "";
+
     bars.forEach(bar => {
       bar.style.backgroundColor = "#bbb";
     });
 
     ssidElement.textContent = "Indisponible";
-    ipElement.textContent = "Indisponue";
-
+    ipElement.textContent = "Indisponible";
     icon.setAttribute("aria-label", "Wi-Fi indisponible");
   }
 }
@@ -56,41 +80,51 @@ async function updateWifi() {
 icon.addEventListener("click", async () => {
   wifiList.hidden = !wifiList.hidden;
 
-  if (!wifiList.hidden) {
-    networksElement.textContent = "Recherche des réseaux…";
+  if (wifiList.hidden) {
+    return;
+  }
 
-    try {
-      const response = await fetch("/api/wifi/scan", {
-        cache: "no-store"
-      });
+  networksElement.textContent = "Recherche des réseaux…";
 
-      if (!response.ok) {
-        throw new Error("Échec de la recherche");
-      }
+  try {
+    const response = await fetch("/api/wifi/scan", {
+      cache: "no-store"
+    });
 
-      const networks = await response.json();
-      networksElement.replaceChildren();
-
-      if (!networks.length) {
-        networksElement.textContent = "Aucun réseau détecté.";
-        return;
-      }
-
-      for (const network of networks) {
-          const item = document.createElement("div");
-	  item.className = "wifi-network";
-	  const isConnected = network.ssid === connectedSsid;
-	  item.textContent =
-	      `${isConnected ? "✓ " : ""}${network.ssid || "(réseau masqué)"} — ${network.rssi} dBm`;
-	  if (isConnected) {
-	      item.classList.add("connected-network");
-	  }
-
-	  networksElement.appendChild(item);
-      }
-    } catch {
-      networksElement.textContent = "Impossible de rechercher les réseaux.";
+    if (!response.ok) {
+      throw new Error("Échec de la recherche");
     }
+
+    const networks = await response.json();
+    networksElement.replaceChildren();
+
+    if (!Array.isArray(networks) || networks.length === 0) {
+      networksElement.textContent = "Aucun réseau détecté.";
+      return;
+    }
+
+    for (const network of networks) {
+      const item = document.createElement("div");
+      item.className = "wifi-network";
+
+      const isConnected = network.ssid === connectedSsid;
+      const ssid = network.ssid || "(réseau masqué)";
+      const rssi = typeof network.rssi === "number"
+        ? `${network.rssi} dBm`
+        : "signal inconnu";
+
+      item.textContent =
+        `${isConnected ? "✓ " : ""}${ssid} — ${rssi}`;
+
+      if (isConnected) {
+        item.classList.add("connected-network");
+      }
+
+      networksElement.appendChild(item);
+    }
+  } catch {
+    networksElement.textContent =
+      "Impossible de rechercher les réseaux.";
   }
 });
 
