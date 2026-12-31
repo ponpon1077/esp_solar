@@ -15,6 +15,24 @@ const selectedSsidElement = document.getElementById("selected-ssid");
 const passwordInput = document.getElementById("wifi-password");
 const cancelButton = document.getElementById("wifi-cancel");
 
+let scanInProgress = false;
+
+
+document.querySelectorAll(".toggle-button").forEach((element) => {
+  element.addEventListener("click", () => {
+      const input = element.previousElementSibling;
+      if (!input || input.tagName !== "INPUT") return;
+
+      const devientOpen = element.classList.contains("closed");
+      element.classList.toggle("open");
+      element.classList.toggle("closed");
+
+      input.type = devientOpen ? "password" : "text";
+      
+  });
+});
+
+
 let connectedSsid = "";
 
 function setSignalLevel(level) {
@@ -28,7 +46,9 @@ function setMessage(text) {
 }
 
 async function updateWifi() {
-  try {
+    if (scanInProgress) return;
+    
+    try {
     const modeResponse = await fetch("/api/wifi/mode", {
       cache: "no-store"
     });
@@ -83,11 +103,14 @@ async function updateWifi() {
 }
 
 async function scanNetworks() {
-  scanButton.disabled = true;
-  scanButton.classList.add("scanning");
-  scanButton.setAttribute("aria-busy", "true");
-  networksElement.textContent = "Recherche des réseaux…";
-  setMessage("");
+    if (scanInProgress) return;
+    scanInProgress = true;
+    scanButton.disabled = true;
+    scanButton.classList.add("scanning");
+    scanButton.setAttribute("aria-busy", "true");
+    networksElement.textContent = "Recherche des réseaux…";
+    setMessage("");
+    
 
   connectForm.hidden = true;
   passwordInput.value = "";
@@ -141,9 +164,11 @@ async function scanNetworks() {
     networksElement.textContent = "Impossible de rechercher les réseaux.";
     console.error("Scan Wi-Fi impossible :", error);
   } finally {
-    scanButton.disabled = false;
+ scanInProgress = false;
+      scanButton.disabled = false;
     scanButton.classList.remove("scanning");
-    scanButton.removeAttribute("aria-busy");
+      scanButton.removeAttribute("aria-busy");
+      updateWifi();
   }
 }
 

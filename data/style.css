@@ -165,3 +165,10 @@ svg.eye-icon {
     height: 20px;
 }
 
+.toggle-button.open .closed{
+    display:none;
+}
+
+.toggle-button.closed .open{
+    display:none;
+}

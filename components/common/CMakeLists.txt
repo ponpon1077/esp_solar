@@ -1,3 +1,4 @@
 idf_component_register(
-    INCLUDE_DIRS "include"
+  SRCS "wifi_event_context.c"
+  INCLUDE_DIRS "include"
 )

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
+#include <stdbool.h>
 
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -84,7 +85,8 @@ esp_err_t wifi_sta_connect_saved(wifi_event_context_t *ctx,
     }
 
     // Les réseaux ouverts acceptent un mot de passe vide.
-    // Pour WPA/WPA2, vérifier aussi côté interface qu’il contient au moins 8 caractères.
+    // Pour WPA/WPA2, vérifier aussi côté interface qu’il contient au
+    // moins 8 caractères.
 
     esp_err_t err = wifi_credentials_save(ssid, password);
     if (err != ESP_OK) {
@@ -107,18 +109,26 @@ esp_err_t wifi_sta_connect_saved(wifi_event_context_t *ctx,
         return err;
     }
 
-    xEventGroupClearBits(ctx->wifi_events,
-                         WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
+    xEventGroupClearBits(ctx->wifi_events, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT);
+
+    if (ctx->mutex == NULL ||
+        xSemaphoreTake(ctx->mutex, portMAX_DELAY) != pdTRUE) {
+      return ESP_ERR_INVALID_STATE;
+    }
 
     ctx->retry_count = 0;
     ctx->connect_on_sta_start = false;
+    ctx->connect_in_progress = true;
+    ctx->sta_reconnect_enabled = true;
+
+    xSemaphoreGive(ctx->mutex);
+
 
     // Arrêter une tentative en cours avant d’en démarrer une nouvelle.
     (void)esp_wifi_disconnect();
 
     return esp_wifi_connect();
 }
-
 
 esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
                             int8_t *rssi, char *ip, size_t ip_len)
@@ -134,7 +144,22 @@ esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
         return err;
     }
 
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    size_t ap_ssid_len = 0;
+    while (ap_ssid_len < sizeof(ap_info.ssid) &&
+           ap_info.ssid[ap_ssid_len] != '\0') {
+        ap_ssid_len++;
+    }
+
+    if (ap_ssid_len >= ssid_len) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    memcpy(ssid, ap_info.ssid, ap_ssid_len);
+    ssid[ap_ssid_len] = '\0';
+    *rssi = ap_info.rssi;
+
+    esp_netif_t *netif =
+        esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     if (netif == NULL) {
         return ESP_FAIL;
     }
@@ -145,9 +170,6 @@ esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
         return err;
     }
 
-    snprintf(ssid, ssid_len, "%s", (const char *)ap_info.ssid);
-    *rssi = ap_info.rssi;
-
     int written = snprintf(ip, ip_len, IPSTR, IP2STR(&ip_info.ip));
     if (written < 0 || (size_t)written >= ip_len) {
         return ESP_ERR_INVALID_SIZE;
@@ -155,6 +177,8 @@ esp_err_t wifi_sta_get_info(char *ssid, size_t ssid_len,
 
     return ESP_OK;
 }
+
+
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data) {
@@ -171,33 +195,52 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
     } else if (event_base == WIFI_EVENT &&
                event_id == WIFI_EVENT_STA_DISCONNECTED) {
       wifi_event_sta_disconnected_t *event = event_data;
+
+
+      ESP_LOGW(TAG, "Déconnexion Wi-Fi, raison=%d", event ? event->reason : -1);
+
+      bool connection_requested = false;
+
+
+      if (xSemaphoreTake(ctx->mutex, portMAX_DELAY) == pdTRUE) {
+        connection_requested =
+            ctx->connect_on_sta_start || ctx->connect_in_progress;
+        xSemaphoreGive(ctx->mutex);
+      }
+
+
+      if (!connection_requested) {
+        ESP_LOGI(TAG,
+                 "Pas de connexion STA demandée; aucune nouvelle tentative");
+        return;
+      }
       
 
-        ESP_LOGW(TAG, "Déconnexion Wi-Fi, raison=%d",
-                 event ? event->reason : -1);
-
         if (ctx->retry_count++ < WIFI_MAX_RETRY) {
-	  ESP_LOGI(TAG, "Nouvelle tentative (%d/%d)", ctx->retry_count, WIFI_MAX_RETRY);
-            esp_err_t err = esp_wifi_connect();
-            if (err != ESP_OK) {
-              ESP_LOGE(TAG, "esp_wifi_connect a échoué : %s",
-                       esp_err_to_name(err));
-            }
+        ESP_LOGI(TAG, "Nouvelle tentative (%d/%d)", ctx->retry_count,
+                 WIFI_MAX_RETRY);
+        esp_err_t err = esp_wifi_connect();
+        if (err != ESP_OK) {
+          ESP_LOGE(TAG, "esp_wifi_connect a échoué : %s",
+                   esp_err_to_name(err));
+        }       
         }  else {
         ESP_LOGW(TAG, "Nombre maximal de tentatives atteint");
         xEventGroupSetBits(ctx->wifi_events, WIFI_FAIL_BIT);
-
-        xSemaphoreTake(ctx->mutex, portMAX_DELAY);
-        ctx->pending_credentials = false;
-        ctx->pending_ssid[0] = '\0';
-        ctx->pending_password[0] = '\0';
-        xSemaphoreGive(ctx->mutex);
+        if (xSemaphoreTake(ctx->mutex, portMAX_DELAY) == pdTRUE) {
+          ctx->pending_credentials = false;
+          ctx->pending_ssid[0] = '\0';
+          ctx->pending_password[0] = '\0';
+          ctx->connect_in_progress = false;
+          xSemaphoreGive(ctx->mutex);
+          }
         }
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
         ESP_LOGI(TAG, "Adresse IP : " IPSTR, IP2STR(&event->ip_info.ip));
         ctx->retry_count = 0;
         xEventGroupSetBits(ctx->wifi_events, WIFI_CONNECTED_BIT);
+        set_connect_in_progress(ctx,false);
     }
 }    
 

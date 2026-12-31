@@ -114,15 +114,33 @@ static esp_err_t wifi_connect_handler(httpd_req_t *req)
                                    "SSID ou mot de passe manquant");
     }
 
-    esp_err_t err = wifi_sta_connect_saved(ctx, ssid, password);
+    if (xSemaphoreTake(ctx->mutex, portMAX_DELAY) != pdTRUE) {
+      memset(password, 0, sizeof(password));
+      return httpd_resp_send_err(
+          req, HTTPD_500_INTERNAL_SERVER_ERROR, "Mutex indisponible");
+    }
 
+    if (ctx->scan_in_progress || ctx->connect_in_progress) {
+      xSemaphoreGive(ctx->mutex);
+      memset(password, 0, sizeof(password));
+      httpd_resp_set_status(req, "409 Conflict");
+      httpd_resp_set_type(req, "application/json; charset=utf-8");
+      return httpd_resp_sendstr(
+          req, "{\"error\":\"Opération Wi-Fi déjà en cours\"}");
+    }
+
+    ctx->connect_in_progress = true;
+    xSemaphoreGive(ctx->mutex);  
+  
+    esp_err_t err = wifi_sta_connect_saved(ctx, ssid, password);
     // Effacer la copie temporaire du mot de passe.
     memset(password, 0, sizeof(password));
 
     if (err != ESP_OK) {
-        httpd_resp_set_status(req, "500 Internal Server Error");
-        httpd_resp_set_type(req, "application/json; charset=utf-8");
-        return httpd_resp_sendstr(req, "{\"error\":\"Connexion non lancée\"}");
+      set_connect_in_progress(ctx, false);
+      httpd_resp_set_status(req, "500 Internal Server Error");
+      httpd_resp_set_type(req, "application/json; charset=utf-8");
+      return httpd_resp_sendstr(req, "{\"error\":\"Connexion non lancée\"}");
     }
 
     httpd_resp_set_type(req, "application/json; charset=utf-8");
@@ -172,8 +190,11 @@ static esp_err_t wifi_info_handler(httpd_req_t *req)
     char response[256];
     int8_t rssi = 0;
 
-    esp_err_t err = wifi_sta_get_info(
-        ssid, sizeof(ssid), &rssi, ip, sizeof(ip));
+    esp_err_t err =
+        wifi_sta_get_info(ssid, sizeof(ssid), &rssi, ip, sizeof(ip));
+
+
+    ESP_LOGI(TAG, "wifi_sta_get_info: %s", esp_err_to_name(err));
 
     if (err != ESP_OK) {
         httpd_resp_set_status(req, "503 Service Unavailable");
@@ -210,8 +231,10 @@ static esp_err_t wifi_scan_handler(httpd_req_t *req)
     char *response = NULL;
     const size_t response_size = WIFI_STA_MAX_SCAN_RESULTS * 256 + 3;
     esp_err_t err = ESP_OK;
-    const char *error_message = NULL;
+
     const char *error_status = "500 Internal Server Error";
+
+    ESP_LOGI(TAG,"/api/web/scan demandée");
 
     if (ctx == NULL || ctx->mutex == NULL) {
         return httpd_resp_send_err(
@@ -223,18 +246,21 @@ static esp_err_t wifi_scan_handler(httpd_req_t *req)
             req, HTTPD_500_INTERNAL_SERVER_ERROR, "Mutex indisponible");
     }
 
-    if (ctx->scan_in_progress) {
-        xSemaphoreGive(ctx->mutex);
-        httpd_resp_set_status(req, "409 Conflict");
-        httpd_resp_set_type(req, "application/json; charset=utf-8");
-        return httpd_resp_sendstr(req, "{\"error\":\"Scan déjà en cours\"}");
+    if (ctx->scan_in_progress || ctx->connect_in_progress) {
+      xSemaphoreGive(ctx->mutex);
+      httpd_resp_set_status(req, "409 Conflict");
+      httpd_resp_set_type(req, "application/json; charset=utf-8");
+      return httpd_resp_sendstr(
+          req, "{\"error\":\"Opération Wi-Fi déjà en cours\"}");
     }
 
     ctx->scan_in_progress = true;
-    xSemaphoreGive(ctx->mutex);
+    xSemaphoreGive(ctx->mutex);   
 
-    err = wifi_scan_networks(
-        networks, WIFI_STA_MAX_SCAN_RESULTS, &network_count);
+    err =
+        wifi_scan_networks(networks, WIFI_STA_MAX_SCAN_RESULTS, &network_count);
+
+    ESP_LOGI(TAG,"scan terminé");
 
     if (err == ESP_OK) {
         response = malloc(response_size);
@@ -289,26 +315,27 @@ static esp_err_t wifi_scan_handler(httpd_req_t *req)
         httpd_resp_set_type(req, "application/json; charset=utf-8");
         err = httpd_resp_send(req, response, strlen(response));
     } else {
-        if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE) {
-            error_status = "500 Internal Server Error";
-            error_message = "Erreur de mémoire ou de taille";
-        } else {
-            error_status = "503 Service Unavailable";
-            error_message = "Échec du scan Wi-Fi ou de la préparation JSON";
-        }
-
-        httpd_resp_set_status(req, error_status);
-        httpd_resp_set_type(req, "application/json; charset=utf-8");
-        httpd_resp_sendstr(req, "{\"error\":\"Échec du scan Wi-Fi\"}");
+      const char *error_message = NULL;
+      if (err == ESP_ERR_NO_MEM || err == ESP_ERR_INVALID_SIZE) {
+        error_status = "500 Internal Server Error";
+        error_message = "Erreur de mémoire ou de taille";
+      } else {
+        error_status = "503 Service Unavailable";
+        error_message = "Échec du scan Wi-Fi ou de la préparation JSON";
+      }
+      httpd_resp_set_status(req, error_status);
+      httpd_resp_set_type(req, "application/json; charset=utf-8");
+      httpd_resp_sendstr(req, "{\"error\":\"Échec du scan Wi-Fi\"}");
     }
 
-    free(response);
 
+    /* Remettre le drapeau à false, même après une erreur. */
     if (xSemaphoreTake(ctx->mutex, portMAX_DELAY) == pdTRUE) {
-        ctx->scan_in_progress = false;
-        xSemaphoreGive(ctx->mutex);
-    }
-
+      ctx->scan_in_progress = false;
+      xSemaphoreGive(ctx->mutex);     
+}
+    
+    free(response);
     return err;
 }
 
@@ -340,7 +367,9 @@ esp_err_t wifi_web_handler_register(httpd_handle_t server,wifi_event_context_t *
     if (err != ESP_OK) {
       ESP_LOGE(TAG, "Impossible d'enregistrer /api/wifi/scan : %s",esp_err_to_name(err));
       return err;
-    }
+    } else {
+      ESP_LOGI(TAG,"/api/wifi/scan enregistrée");
+      }      
 
     httpd_uri_t wifi_connect_uri = {
     .uri = "/api/wifi/connect",

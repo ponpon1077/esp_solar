@@ -12,6 +12,8 @@
 typedef struct {
     bool scan_in_progress;
     bool connect_on_sta_start;
+    bool connect_in_progress;
+    bool sta_reconnect_enabled;
 
     int retry_count;
     bool pending_credentials;
@@ -21,3 +23,7 @@ typedef struct {
     EventGroupHandle_t wifi_events;
     SemaphoreHandle_t mutex;
 } wifi_event_context_t;
+
+
+void set_connect_in_progress(wifi_event_context_t *, bool);
+void set_scan_in_progress(wifi_event_context_t *, bool );
