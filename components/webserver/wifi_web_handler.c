@@ -61,11 +61,16 @@ static esp_err_t wifi_connect_handler(httpd_req_t *req)
     char ssid[33] = {0};
     char password[65] = {0};
 
-    if (ctx == NULL || req->content_len <= 0 ||
-        req->content_len >= sizeof(body)) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
-                                   "Requête invalide");
+    if (ctx == NULL || ctx->mutex == NULL) {
+      return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                 "Contexte Wi-Fi indisponible");
     }
+
+
+    if (req->content_len <= 0 || req->content_len >= sizeof(body)) {
+      return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                 "Requête invalide");
+      }
 
     int received = 0;
     while (received < req->content_len) {
